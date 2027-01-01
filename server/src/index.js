@@ -10,6 +10,9 @@ import authRoutes from "./routes/auth.js";
 import clientRoutes from "./routes/clients.js";
 import routeRoutes from "./routes/routes.js";
 import invoiceRoutes from "./routes/invoices.js";
+import connectorRoutes from "./routes/connector.js";
+import publicRoutes from "./routes/public.js";
+import mcpRoutes from "./mcp/index.js";
 
 const app = express();
 app.use(helmet());
@@ -38,6 +41,9 @@ app.use("/api/auth", authRoutes);
 app.use("/api/clients", clientRoutes);
 app.use("/api/routes", routeRoutes);
 app.use("/api/invoices", invoiceRoutes);
+app.use("/api/connector", connectorRoutes);
+app.use("/api/public", publicRoutes);
+app.use("/mcp", mcpRoutes);
 
 const PORT = process.env.PORT;
 mongoose

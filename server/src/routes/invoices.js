@@ -9,6 +9,7 @@ import {
   reopen,
   kpis,
   listYtdPaid,
+  report,
   remove,
   lastNumber,
   update,
@@ -20,6 +21,7 @@ r.get("/last-number", lastNumber);
 r.get("/outstanding", listOutstanding);
 r.get("/search", search);
 r.get("/ytd-paid", listYtdPaid);
+r.get("/report", validate(schemas.invoiceReport, "query"), report);
 r.post("/", requireRole("admin", "finance"), validate(schemas.createInvoice), create);
 r.post("/:id/mark-paid", requireRole("admin", "finance"), validate(schemas.markPaid), markPaid);
 r.post("/:id/reopen", requireRole("admin", "finance"), reopen);

@@ -12,6 +12,13 @@ const defaultClientFormState = {
   paymentTermsDays: 30,
   };
 
+const defaultNewRouteFormState = {
+  pickup: "",
+  delivery: "",
+  amount: "",
+  description: null, // null until someone types their own wording
+};
+
 const defaultRouteFormState = {
   name: "",
   description: "",
@@ -52,6 +59,11 @@ function centsToInputValue(cents) {
   if (typeof cents !== "number") return "";
   return (cents / 100).toFixed(2);
 }
+// Also the default invoice wording. "to" rather than an arrow, which the PDF font can't draw.
+function newRouteName({ pickup, delivery }) {
+  return [pickup.trim(), delivery.trim()].filter(Boolean).join(" to ");
+}
+
 function sortRoutesByLabel(list = []) {
   return [...list].sort((a, b) => {
     const aLabel = (a?.descriptionTemplate || a?.name || "").toLowerCase();
@@ -108,7 +120,7 @@ export default function CreateInvoice({ company, currentUser, prefill, onPrefill
   const [clientForm, setClientForm] = useState(defaultClientFormState);
   const [savingClient, setSavingClient] = useState(false);
   const [showRouteModal, setShowRouteModal] = useState(false);
-  const [routeForm, setRouteForm] = useState(defaultRouteFormState);
+  const [routeForm, setRouteForm] = useState(defaultNewRouteFormState);
   const [savingRoute, setSavingRoute] = useState(false);
 
   const [editRouteTarget, setEditRouteTarget] = useState(null);
@@ -218,7 +230,7 @@ export default function CreateInvoice({ company, currentUser, prefill, onPrefill
     setRoutes([]);
     resetLineItems();
     setShowRouteModal(false);
-    setRouteForm(defaultRouteFormState);
+    setRouteForm(defaultNewRouteFormState);
     setStep(2);
   }
 
@@ -393,13 +405,13 @@ export default function CreateInvoice({ company, currentUser, prefill, onPrefill
       showToast("Select a bill-to client before adding a route.", "error");
       return;
     }
-    setRouteForm(defaultRouteFormState);
+    setRouteForm(defaultNewRouteFormState);
     setShowRouteModal(true);
   }
 
   function closeRouteModal() {
     setShowRouteModal(false);
-    setRouteForm(defaultRouteFormState);
+    setRouteForm(defaultNewRouteFormState);
   }
 
   function handleRouteFormChange(field, value) {
@@ -410,12 +422,13 @@ export default function CreateInvoice({ company, currentUser, prefill, onPrefill
     event.preventDefault();
     if (savingRoute || !selectedClient?._id) return;
 
-    const name = routeForm.name.trim();
-    const description = routeForm.description.trim();
+    const pickupCity = routeForm.pickup.trim();
+    const deliveryCity = routeForm.delivery.trim();
+    const name = newRouteName(routeForm);
     const amountCents = parseAmountToCents(routeForm.amount);
 
-    if (!name && !description) {
-      alert("Provide a name or description for the route.");
+    if (!pickupCity || !deliveryCity) {
+      showToast("Enter where the route starts and ends.", "error");
       return;
     }
 
@@ -428,8 +441,10 @@ export default function CreateInvoice({ company, currentUser, prefill, onPrefill
     try {
       const createdRoute = await api.createRoutePreset({
         clientId: selectedClient._id,
-        name: name || description,
-        descriptionTemplate: description || name || "",
+        name,
+        descriptionTemplate: routeForm.description?.trim() || name,
+        pickupCity,
+        deliveryCity,
         baseAmountCents: amountCents,
       });
 
@@ -931,39 +946,54 @@ export default function CreateInvoice({ company, currentUser, prefill, onPrefill
         <Modal onClose={closeRouteModal} title="Add Route" size="lg" closeDisabled={savingRoute}>
               <form className="p-6 space-y-4" onSubmit={handleRouteCreate}>
                 <div className="grid sm:grid-cols-2 gap-4">
-                  <div className="form-control">
-                    <label className="label pb-1"><span className="label-text font-semibold">Route name</span></label>
+                  <label className="form-control block">
+                    <span className="label-text font-semibold block pb-2">From</span>
                     <input
                       className="input w-full bg-white/[0.06] border border-white/10 focus:border-primary/60 focus:outline-none focus:bg-white/[0.09] transition-colors px-4"
-                      placeholder="Chicago → Dallas"
-                      value={routeForm.name}
-                      onChange={(e) => handleRouteFormChange("name", e.target.value)}
-                    />
-                  </div>
-                  <div className="form-control">
-                    <label className="label pb-1"><span className="label-text font-semibold">Amount (USD)</span></label>
-                    <input
-                      className="input w-full bg-white/[0.06] border border-white/10 focus:border-primary/60 focus:outline-none focus:bg-white/[0.09] transition-colors px-4"
-                      type="number"
-                      inputMode="decimal"
-                      step="0.01"
-                      placeholder="1200.00"
-                      value={routeForm.amount}
-                      onChange={(e) => handleRouteFormChange("amount", e.target.value)}
+                      placeholder="Fresno, CA"
+                      value={routeForm.pickup}
+                      onChange={(e) => handleRouteFormChange("pickup", e.target.value)}
+                      maxLength={90}
+                      autoFocus
                       required
                     />
-                  </div>
+                  </label>
+                  <label className="form-control block">
+                    <span className="label-text font-semibold block pb-2">To</span>
+                    <input
+                      className="input w-full bg-white/[0.06] border border-white/10 focus:border-primary/60 focus:outline-none focus:bg-white/[0.09] transition-colors px-4"
+                      placeholder="Salinas, CA"
+                      value={routeForm.delivery}
+                      onChange={(e) => handleRouteFormChange("delivery", e.target.value)}
+                      maxLength={90}
+                      required
+                    />
+                  </label>
                 </div>
-                <div className="form-control">
-                  <label className="label pb-1"><span className="label-text font-semibold">Description</span></label>
-                  <textarea
-                    className="textarea w-full bg-white/[0.06] border border-white/10 focus:border-primary/60 focus:outline-none focus:bg-white/[0.09] transition-colors px-4 py-3"
-                    rows={3}
-                    placeholder="Linehaul from Chicago to Dallas"
-                    value={routeForm.description}
-                    onChange={(e) => handleRouteFormChange("description", e.target.value)}
+                <label className="form-control block">
+                  <span className="label-text font-semibold block pb-2">Price (USD)</span>
+                  <input
+                    className="input w-full bg-white/[0.06] border border-white/10 focus:border-primary/60 focus:outline-none focus:bg-white/[0.09] transition-colors px-4"
+                    placeholder="1200.00"
+                    value={routeForm.amount}
+                    onChange={(e) => handleRouteFormChange("amount", e.target.value)}
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0.01"
+                    required
                   />
-                </div>
+                </label>
+                <label className="form-control block">
+                  <span className="label-text font-semibold block pb-2">Wording on the invoice</span>
+                  <input
+                    className="input w-full bg-white/[0.06] border border-white/10 focus:border-primary/60 focus:outline-none focus:bg-white/[0.09] transition-colors px-4"
+                    placeholder="Fills in from the cities above"
+                    value={routeForm.description ?? newRouteName(routeForm)}
+                    onChange={(e) => handleRouteFormChange("description", e.target.value)}
+                    maxLength={500}
+                  />
+                </label>
                 <div className="flex justify-end gap-3 pt-2 border-t border-white/10">
                   <button type="button" className="px-4 py-2 rounded-lg border-2 border-base-content/40 text-sm font-semibold hover:bg-base-content/10 transition-colors" onClick={closeRouteModal} disabled={savingRoute}>Cancel</button>
                   <button type="submit" className="px-6 py-2 rounded-lg bg-primary text-primary-content text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-50" disabled={savingRoute}>

@@ -132,7 +132,7 @@ export function generateInvoicePdf({ invoice, client, company, user, options }) 
     if (formattedInvoiceDate && client?.paymentTermsDays) {
       const dt = new Date(invoice?.invoiceDate);
       if (!isNaN(dt)) {
-        dt.setDate(dt.getDate() + Number(client.paymentTermsDays));
+        dt.setUTCDate(dt.getUTCDate() + Number(client.paymentTermsDays));
         return formatDate(dt.toISOString().slice(0, 10));
       }
     }

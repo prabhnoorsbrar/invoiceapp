@@ -203,7 +203,7 @@ export default function Search({ onDuplicate, company, currentUser, showToast })
         <Modal onClose={() => setReopenTarget(null)} label="Confirm unmark as paid" size="sm" bodyClassName="p-6 space-y-4" closeDisabled={reopening}>
             <h3 className="text-lg font-bold text-base-content">Unmark as Paid?</h3>
             <p className="text-sm text-base-content/50">
-              <strong>#{reopenTarget.invoiceNumber}</strong> · {reopenTarget.client?.name} will be moved back to outstanding.
+              <strong>#{reopenTarget.invoiceNumber}</strong> · {reopenTarget.client?.name} will be moved back to outstanding, and its payment details (paid {formatDate(reopenTarget.paidDate)}) will be erased.
             </p>
             <div className="flex gap-3 justify-end pt-2">
               <button className="px-4 py-2 rounded-lg border-2 border-base-content/40 text-sm font-semibold hover:bg-base-content/10 transition-colors" onClick={() => setReopenTarget(null)} disabled={reopening}>Cancel</button>
