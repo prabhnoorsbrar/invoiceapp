@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import { api } from "../api";
 import Modal from "../components/Modal";
+import { downloadCsv } from "../utils/downloadCsv";
 import { generateInvoicePdf } from "../utils/generateInvoicePdf";
 
 function currency(cents) {
@@ -25,9 +26,9 @@ const kpiStyles = {
 function KPI({ label, value, sub, variant = "open" }) {
   const s = kpiStyles[variant];
   return (
-    <div className={`backdrop-blur-sm rounded-2xl p-6 border flex flex-col gap-2 ${s.card}`}>
+    <div className={`backdrop-blur-sm rounded-2xl p-6 sm:p-4 lg:p-6 border flex flex-col gap-2 ${s.card}`}>
       <p className={`text-xs font-bold uppercase tracking-widest ${s.label}`}>{label}</p>
-      <p className={`text-3xl font-extrabold ${s.value}`}>{value}</p>
+      <p className={`text-3xl sm:text-2xl lg:text-3xl font-extrabold ${s.value}`}>{value}</p>
       {sub && <p className="text-xs text-base-content/30">{sub}</p>}
     </div>
   );
@@ -358,6 +359,9 @@ export default function Outstanding({ company, currentUser, onCountChange, showT
     try {
       const [data, kpiData] = await Promise.all([api.listOutstanding(), api.kpis()]);
       setRows(data);
+      // Forget ticks on invoices that have since been paid or deleted; otherwise the next
+      // bulk "Mark as Paid" would overwrite their paid date.
+      setSelected((prev) => new Set(data.map((r) => r._id).filter((id) => prev.has(id))));
       setKpi(kpiData);
       onCountChange?.(kpiData.outstandingCount);
     } catch (err) { console.error(err); }
@@ -425,17 +429,6 @@ export default function Outstanding({ company, currentUser, onCountChange, showT
       else next.add(id);
       return next;
     });
-  }
-
-  function downloadCsv(filename, headers, records) {
-    const esc = (v) => `"${String(v ?? "").replaceAll('"', '""')}"`;
-    const csv = [headers.map(esc).join(","), ...records.map((r) => r.map(esc).join(","))].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(a.href);
   }
 
   const displayRows = useMemo(() => {

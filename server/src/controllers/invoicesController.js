@@ -3,7 +3,7 @@ import mongoose from 'mongoose'
 import Client from '../models/Client.js'
 import Route from '../models/Route.js'
 import Invoice from '../models/Invoice.js'
-import { asyncHandler } from '../utils/errors.js'
+import { asyncHandler, HttpError } from '../utils/errors.js'
 
 // --- helpers ---
 async function nextInvoiceNumber(companyId) {
@@ -18,7 +18,7 @@ async function nextInvoiceNumber(companyId) {
 
 function computeDueDate(invoiceDate, terms) {
   const d = new Date(invoiceDate)
-  d.setDate(d.getDate() + (terms || 30))
+  d.setUTCDate(d.getUTCDate() + (terms || 30))
   return d
 }
 
@@ -33,11 +33,18 @@ function latestPrice(prices = [], at = new Date()) {
   return ts[0]?.amountCents
 }
 
+// The current year in Pacific time, where the company is, so "YTD" rolls over at midnight
+// there rather than at 4pm on December 31, when the server's clock (UTC) reaches midnight.
+// The edges are UTC because dates are stored as UTC midnight of the day the user picked.
+function thisYear() {
+  const year = Number(new Date().toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric' }))
+  return { $gte: new Date(Date.UTC(year, 0, 1)), $lt: new Date(Date.UTC(year + 1, 0, 1)) }
+}
+
 // --- controllers ---
 
-// POST /api/invoices
-export const create = asyncHandler(async (req, res) => {
-  const { companyId, uid } = req.user
+// Used by the website and by the Claude connector.
+export async function createInvoice({ companyId, uid }, input) {
   const {
     clientId,
     routeId,
@@ -48,10 +55,10 @@ export const create = asyncHandler(async (req, res) => {
     status = 'outstanding',
     invoiceNumber,
     lineItems,
-  } = req.body
+  } = input
 
   const client = await Client.findOne({ _id: clientId, companyId })
-  if (!client) return res.status(400).json({ error: 'Invalid client' })
+  if (!client) throw new HttpError(400, 'Invalid client')
 
   const invDate = new Date(invoiceDate)
   let amt = amountCents
@@ -59,22 +66,19 @@ export const create = asyncHandler(async (req, res) => {
 
   if (routeId) {
     const route = await Route.findOne({ _id: routeId, companyId })
-    if (!route) return res.status(400).json({ error: 'Invalid route' })
+    if (!route) throw new HttpError(400, 'Invalid route')
     const presetAmt = latestPrice(route.prices, invDate)
     if (!amt) amt = presetAmt
     if (!desc) desc = route.descriptionTemplate || route.name
   }
 
-  if (!amt || !desc)
-    return res
-      .status(400)
-      .json({ error: 'description and amountCents required' })
+  if (!amt || !desc) throw new HttpError(400, 'description and amountCents required')
 
   const invNum = invoiceNumber?.trim() || (await nextInvoiceNumber(companyId))
   const dueDate = computeDueDate(invDate, client.paymentTermsDays)
 
   try {
-    const row = await Invoice.create({
+    return await Invoice.create({
       companyId,
       clientId,
       routeId: routeId || undefined,
@@ -88,13 +92,17 @@ export const create = asyncHandler(async (req, res) => {
       status,
       createdBy: uid,
     })
-    res.json(row)
   } catch (err) {
     if (err.code === 11000) {
-      return res.status(409).json({ error: `Invoice number "${invNum}" already exists` })
+      throw new HttpError(409, `Invoice number "${invNum}" already exists`)
     }
     throw err
   }
+}
+
+// POST /api/invoices
+export const create = asyncHandler(async (req, res) => {
+  res.json(await createInvoice(req.user, req.body))
 })
 
 // GET /api/invoices/outstanding
@@ -245,14 +253,11 @@ export const lastNumber = asyncHandler(async (req, res) => {
 // Uses the same year window as /kpis so the CSV total always equals "YTD Collected".
 export const listYtdPaid = asyncHandler(async (req, res) => {
   const { companyId } = req.user
-  const now = new Date()
-  const yearStart = new Date(now.getFullYear(), 0, 1)
-  const yearEnd = new Date(now.getFullYear() + 1, 0, 1)
 
   const rows = await Invoice.find({
     companyId,
     status: 'paid',
-    paidDate: { $gte: yearStart, $lt: yearEnd },
+    paidDate: thisYear(),
   })
     .sort({ invoiceDate: -1 })
     .populate({ path: 'clientId', select: 'name address paymentTermsDays showDueDate emailTo cc' })
@@ -266,12 +271,43 @@ export const listYtdPaid = asyncHandler(async (req, res) => {
   )
 })
 
+// GET /api/invoices/report?from=YYYY-MM-DD&to=YYYY-MM-DD&basis=collected|billed
+// Every matching invoice between two days (both inclusive), no row cap.
+//   collected: paid invoices by paid date, the same definition as "YTD Collected"
+//   billed:    issued invoices by invoice date, whether or not they've been paid
+export function findForReport(companyId, { from, to, basis }) {
+  // Dates are stored as UTC midnight of the day the user picked, so the window has to be
+  // UTC as well. Local-time boundaries would put Jan 1 invoices in the wrong year whenever
+  // the server isn't running in UTC.
+  const start = new Date(`${from}T00:00:00Z`)
+  const end = new Date(`${to}T00:00:00Z`)
+  end.setUTCDate(end.getUTCDate() + 1)
+
+  const dateField = basis === 'billed' ? 'invoiceDate' : 'paidDate'
+  return Invoice.find({
+    companyId,
+    status: basis === 'billed' ? { $in: ['outstanding', 'paid'] } : 'paid',
+    [dateField]: { $gte: start, $lt: end },
+  })
+    .sort({ [dateField]: 1, invoiceNumber: 1 })
+    .select('clientId invoiceNumber loadRef description amountCents invoiceDate status paidDate paymentMethod')
+    .populate({ path: 'clientId', select: 'name' })
+    .lean()
+}
+
+export const report = asyncHandler(async (req, res) => {
+  const rows = await findForReport(req.user.companyId, req.query)
+  res.json(
+    rows.map(({ clientId, ...rest }) => ({
+      ...rest,
+      client: clientId,
+    }))
+  )
+})
+
 // GET /api/invoices/kpis
 export const kpis = asyncHandler(async (req, res) => {
   const { companyId } = req.user
-  const now = new Date()
-  const yearStart = new Date(now.getFullYear(), 0, 1)
-  const yearEnd = new Date(now.getFullYear() + 1, 0, 1)
 
   const [outstandingAgg] = await Invoice.aggregate([
     {
@@ -294,7 +330,7 @@ export const kpis = asyncHandler(async (req, res) => {
       $match: {
         companyId: new mongoose.Types.ObjectId(companyId),
         status: 'paid',
-        paidDate: { $gte: yearStart, $lt: yearEnd },
+        paidDate: thisYear(),
       },
     },
     { $group: { _id: null, total: { $sum: '$amountCents' } } },

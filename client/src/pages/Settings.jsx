@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api, setCurrentUser } from "../api";
 import Modal from "../components/Modal";
+import ClaudeConnector from "../components/ClaudeConnector";
 
 function parseEmails(str) {
   return str.split(/[,\n;]/).map((s) => s.trim()).filter(Boolean);
@@ -204,7 +205,7 @@ export default function Settings({ currentUser, onUserUpdate, company, onCompany
     }
   }
 
-  const tabs = ["clients", "company", "account"];
+  const tabs = ["clients", "company", "account", ...(currentUser?.role === "admin" ? ["claude"] : [])];
 
   return (
     <div className="space-y-6 max-w-2xl">
@@ -214,8 +215,8 @@ export default function Settings({ currentUser, onUserUpdate, company, onCompany
       <div className="bg-white/[0.04] border border-white/[0.08] rounded-xl p-1 flex gap-1 w-fit">
         {tabs.map((t) => (
           <button key={t} onClick={() => setTab(t)}
-            className={`px-5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-150 capitalize ${tab === t ? "bg-primary text-primary-content shadow-sm" : "text-base-content/50 hover:text-base-content"}`}>
-            {t === "clients" ? "Clients" : t === "company" ? "Company" : "Account"}
+            className={`px-3 sm:px-5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-150 capitalize ${tab === t ? "bg-primary text-primary-content shadow-sm" : "text-base-content/50 hover:text-base-content"}`}>
+            {t}
           </button>
         ))}
       </div>
@@ -329,6 +330,8 @@ export default function Settings({ currentUser, onUserUpdate, company, onCompany
           </button>
         </form>
       )}
+
+      {tab === "claude" && <ClaudeConnector />}
 
       {editTarget && (
         <ClientFormModal

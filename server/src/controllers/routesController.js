@@ -1,5 +1,6 @@
 import Route from "../models/Route.js";
-import { asyncHandler } from "../utils/errors.js";
+import Client from "../models/Client.js";
+import { asyncHandler, HttpError } from "../utils/errors.js";
 
 export const listByClient = asyncHandler(async (req, res) => {
   const { companyId } = req.user;
@@ -8,39 +9,31 @@ export const listByClient = asyncHandler(async (req, res) => {
   res.json(rows);
 });
 
-export const createPreset = asyncHandler(async (req, res) => {
-  const { companyId } = req.user;
-  const {
-    clientId,
-    name,
-    descriptionTemplate,
-    pickupCity,
-    deliveryCity,
-    baseAmountCents,
-    effectiveFrom,
-  } = req.body;
+// Used by the website and by the Claude connector.
+export async function createRoute({ companyId }, input) {
+  const { clientId, name, descriptionTemplate, pickupCity, deliveryCity, baseAmountCents, effectiveFrom } = input;
+  if (!(await Client.exists({ _id: clientId, companyId }))) throw new HttpError(400, "Invalid client");
+  const fields = { descriptionTemplate, pickupCity, deliveryCity };
+  const price = { amountCents: baseAmountCents, effectiveFrom: effectiveFrom ? new Date(effectiveFrom) : new Date() };
+
+  // A removed route keeps its name reserved, so adding it again brings the old one back.
+  const revived = await Route.findOneAndUpdate(
+    { companyId, clientId, name, active: false },
+    { ...fields, active: true, $push: { prices: price } },
+    { new: true }
+  );
+  if (revived) return revived;
+
   try {
-    const row = await Route.create({
-      companyId,
-      clientId,
-      name,
-      descriptionTemplate,
-      pickupCity,
-      deliveryCity,
-      prices: [
-        {
-          amountCents: baseAmountCents,
-          effectiveFrom: effectiveFrom ? new Date(effectiveFrom) : new Date(),
-        },
-      ],
-    });
-    res.json(row);
+    return await Route.create({ companyId, clientId, name, ...fields, prices: [price] });
   } catch (err) {
-    if (err.code === 11000) {
-      return res.status(409).json({ error: `A route named "${name}" already exists for this client` });
-    }
+    if (err.code === 11000) throw new HttpError(409, `A route named "${name}" already exists for this client`);
     throw err;
   }
+}
+
+export const createPreset = asyncHandler(async (req, res) => {
+  res.json(await createRoute(req.user, req.body));
 });
 
 export const updatePrice = asyncHandler(async (req, res) => {

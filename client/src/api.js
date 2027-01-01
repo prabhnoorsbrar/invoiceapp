@@ -128,6 +128,15 @@ export const api = {
   listRoutesByClient(clientId) {
     return request(`/api/routes/${encodeURIComponent(clientId)}`);
   },
+  connector() {
+    return request(`/api/connector`);
+  },
+  createConnectorKey(label) {
+    return request(`/api/connector/keys`, { method: "POST", body: { label } });
+  },
+  deleteConnectorKey(id) {
+    return request(`/api/connector/keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
   createRoutePreset(payload) {
     return request(`/api/routes`, { method: "POST", body: payload });
   },
@@ -165,6 +174,9 @@ export const api = {
   },
   ytdPaid() {
     return request(`/api/invoices/ytd-paid`);
+  },
+  invoiceReport({ from, to, basis }) {
+    return request(`/api/invoices/report?${new URLSearchParams({ from, to, basis })}`);
   },
   updateInvoice(id, payload) {
     return request(`/api/invoices/${encodeURIComponent(id)}`, { method: "PATCH", body: payload });

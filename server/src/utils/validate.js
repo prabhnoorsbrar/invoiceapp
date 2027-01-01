@@ -1,18 +1,28 @@
 import { z } from "zod";
 
-export function validate(schema) {
+export function validate(schema, source = "body") {
   return (req, res, next) => {
-    const result = schema.safeParse(req.body);
+    const result = schema.safeParse(req[source]);
     if (!result.success) {
       const message = result.error.issues.map((i) => i.message).join(", ");
       return res.status(400).json({ error: message });
     }
-    req.body = result.data;
+    req[source] = result.data;
     next();
   };
 }
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid ID");
+
+// Invoice and paid dates decide which year's income an invoice counts toward, so catch a
+// mistyped year: "26" arrives as 0026, and in January it's easy to enter 12/28 and leave
+// the new year in place.
+const SIX_MONTHS_MS = 182 * 24 * 60 * 60 * 1000;
+const invoiceDay = z
+  .string()
+  .datetime({ offset: true })
+  .or(z.string().date())
+  .refine((d) => d >= "2000" && new Date(d) < Date.now() + SIX_MONTHS_MS, "Check the year in the date");
 
 export const schemas = {
   login: z.object({
@@ -29,7 +39,7 @@ export const schemas = {
   createInvoice: z.object({
     clientId: objectId,
     routeId: objectId.optional(),
-    invoiceDate: z.string().datetime({ offset: true }).or(z.string().date()),
+    invoiceDate: invoiceDay,
     description: z.string().min(1).max(500).optional(),
     amountCents: z.number().int().positive().optional(),
     loadRef: z.string().max(100).optional(),
@@ -46,10 +56,18 @@ export const schemas = {
   }),
 
   markPaid: z.object({
-    paidDate: z.string().datetime({ offset: true }).or(z.string().date()),
+    paidDate: invoiceDay,
     paymentMethod: z.string().max(50).optional(),
     paymentRef: z.string().max(100).optional(),
   }),
+
+  invoiceReport: z
+    .object({
+      from: z.string().date("Invalid start date"),
+      to: z.string().date("Invalid end date"),
+      basis: z.enum(["collected", "billed"]),
+    })
+    .refine((q) => q.from <= q.to, { message: "Start date must be on or before the end date" }),
 
   createClient: z.object({
     name: z.string().min(1, "Name required").max(200),
@@ -83,7 +101,7 @@ export const schemas = {
 
   updateInvoice: z.object({
     invoiceNumber: z.string().max(50).optional(),
-    invoiceDate: z.string().datetime({ offset: true }).or(z.string().date()).optional(),
+    invoiceDate: invoiceDay.optional(),
     description: z.string().min(1).max(500).optional(),
     amountCents: z.number().int().positive().optional(),
     loadRef: z.string().max(100).optional().nullable(),
@@ -109,6 +127,12 @@ export const schemas = {
     newAmountCents: z.number().int().positive("Amount must be positive"),
     effectiveFrom: z.string().optional(),
   }),
+
+  createKey: z.object({
+    label: z.string().trim().min(1, "Name required").max(100),
+  }),
+
+  idParam: z.object({ id: objectId }),
 
   updateRoute: z.object({
     name: z.string().min(1, "Name required").max(200).optional(),

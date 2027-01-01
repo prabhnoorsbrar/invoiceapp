@@ -3,6 +3,7 @@ import { logout, getCurrentUser, getCurrentCompany, setCurrentUser, setCurrentCo
 import CreateInvoice from "./pages/CreateInvoice";
 import Outstanding from "./pages/Outstanding";
 import Search from "./pages/Search";
+import Reports from "./pages/Reports";
 import Login from "./pages/Login";
 import Settings from "./pages/Settings";
 
@@ -53,19 +54,20 @@ export default function App() {
     { id: "outstanding", label: "Outstanding", icon: "📋" },
     { id: "create", label: "Create", icon: "➕" },
     { id: "search", label: "Search", icon: "🔍" },
+    { id: "reports", label: "Reports", icon: "📊" },
   ];
 
   return (
     <div className="min-h-screen bg-base-200 flex flex-col">
       {toast && (
-        <div className="toast toast-top toast-center z-50">
+        <div className="toast toast-top toast-center z-[60]">
           <div className={`alert ${toast.type === "success" ? "alert-success" : toast.type === "error" ? "alert-error" : "alert-info"} shadow-lg`}>
             <span>{toast.message}</span>
           </div>
         </div>
       )}
       {/* Top header */}
-      <header className="sticky top-0 z-40 px-4 py-3 flex items-center justify-between shadow-lg border-b border-white/[0.08]" style={{ background: "linear-gradient(135deg, rgba(59,130,246,0.18) 0%, rgba(109,40,217,0.14) 50%, rgba(15,23,42,0.85) 100%)", backdropFilter: "blur(20px)" }}>
+      <header className="sticky short:static top-0 z-40 px-4 py-3 flex items-center justify-between shadow-lg border-b border-white/[0.08]" style={{ background: "linear-gradient(135deg, rgba(59,130,246,0.18) 0%, rgba(109,40,217,0.14) 50%, rgba(15,23,42,0.85) 100%)", backdropFilter: "blur(20px)" }}>
         <button onClick={() => setView("outstanding")} className="font-black text-xl tracking-tight text-base-content hover:opacity-80 transition-opacity cursor-pointer">
           US Pride Logistics
         </button>
@@ -124,6 +126,7 @@ export default function App() {
           />
         )}
         {view === "search" && <Search onDuplicate={(r) => { setPrefill(r); setView("create"); }} company={company} currentUser={user} showToast={showToast} />}
+        {view === "reports" && <Reports />}
         {view === "settings" && (
           <Settings
             currentUser={user}
@@ -158,7 +161,7 @@ export default function App() {
                     <span className={`text-[10px] font-bold uppercase tracking-wider ${isActive ? "text-primary" : "text-base-content/40"}`}>{item.label}</span>
                   </div>
                 ) : (
-                  <div className={`relative flex flex-col items-center gap-1 px-5 py-1.5 rounded-2xl transition-all duration-200 ${
+                  <div className={`relative flex flex-col items-center gap-1 px-3 py-1.5 rounded-2xl transition-all duration-200 ${
                     isActive ? "bg-primary/20 border border-primary/30" : ""
                   }`}>
                     <span className={`text-lg leading-none transition-colors duration-200 ${isActive ? "text-primary" : "text-base-content/30"}`}>
